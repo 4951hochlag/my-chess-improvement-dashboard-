@@ -101,9 +101,7 @@ body.light .inspire-controls input,body.light .inspire-controls select,body.ligh
 .reading-list h3{font-size:17px;line-height:1.35;margin:0 0 4px}
 .reading-list p{margin:0;line-height:1.5}
 .reading-list .reading-byline{font-size:14px;margin-bottom:7px}
-.reading-status{font-weight:600;color:#e8b65f}
 body.light .reading-list li + li{border-color:#dbe3ef}
-body.light .reading-status{color:#78551e}
 @media(max-width:650px){.reading-shelves{grid-template-columns:1fr}}
 </style><script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.3/dist/jspdf.umd.min.js"></script></head><body><header><div class="head"><div><div class="brand"><img class="brand-knight" src="assets/Mirrored%20Spiral%20Knight%20Emblem.png" alt="" aria-hidden="true"><span class="brand-divider" aria-hidden="true"></span><span class="brand-words"><span class="brand-main">My Chess</span><span class="brand-gold">Improvement Dashboard</span></span></div></div><div class="tools"><span class="muted">♟ base_d_pawn</span><button id="googleLogin" class="theme-btn" type="button">Sign in with Google</button><button id="googleLogout" class="theme-btn hidden" type="button">Sign out</button><button id="themeToggle" class="theme-btn" aria-label="Toggle light and dark mode">☀ Light mode</button></div></div><nav id="nav"></nav></header>
 <template id="reading-template">
@@ -156,13 +154,7 @@ body.light .reading-status{color:#78551e}
     </section>
     <section class="panel" aria-labelledby="books-planned">
       <h2 id="books-planned">Planning to Read</h2>
-      <ul class="reading-list" role="list">
-        <li>
-          <h3>How to Win at Chess</h3>
-          <p class="muted reading-byline">Levy Rozman · <span class="reading-status">Currently reading</span></p>
-          <p>A practical guide for beginners and improving players, with illustrated examples of opening principles, tactics, and fundamental endgames.</p>
-        </li>
-      </ul>
+      <p class="muted">No books planned yet.</p>
     </section>
   </div>
 </template>
