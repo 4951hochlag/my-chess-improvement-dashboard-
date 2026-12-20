@@ -11,9 +11,9 @@ const WEEKLY_PLAN_SEED = {
     'Review all other active courses as much as possible'
   ].map((text, i) => ({ id: 'initial-' + i, text, done: false }))
 };
-const wp = { token: null, rows: [], selected: '', ready: false, busy: false, error: '', creating: false, date: '', draft: '', item: '' };
+const wp = { token: null, rows: [], selected: '', ready: false, busy: false, error: '', creating: false, date: '', draft: '', item: '', editing: '', editText: '' };
 function wpReset() {
-  Object.assign(wp, { token: null, rows: [], selected: '', ready: false, busy: false, error: '', creating: false, date: '', draft: '', item: '' });
+  Object.assign(wp, { token: null, rows: [], selected: '', ready: false, busy: false, error: '', creating: false, date: '', draft: '', item: '', editing: '', editText: '' });
 }
 function wpRepaint() {
   if (tab === 'Chessable' && chessableView === 'Plans') render();
@@ -134,11 +134,21 @@ async function wpMutate(mutation, kind) {
     wp.selected = plan.week;
     if (kind === 'create') { wp.creating = false; wp.date = wp.draft = ''; }
     if (kind === 'add') wp.item = '';
+    if (kind === 'edit') { wp.editing = ''; wp.editText = ''; }
   } catch (e) {
     if (wp.token === token) wp.error = e.message;
   } finally {
     if (wp.token === token) { wp.busy = false; wpRepaint(); }
   }
+}
+function wpEditGoal(rows, week, id, text) {
+  const latest = rows.find(r => r.week === week);
+  const item = latest?.items.find(x => x.id === id);
+  if (!item) throw Error('This goal no longer exists.');
+  const clean = text.trim();
+  if (!clean || clean.length > 400) throw Error('Enter a goal between 1 and 400 characters.');
+  item.text = clean;
+  return latest;
 }
 function wpNewItem(text) {
   return { id: crypto.randomUUID(), text, done: false };
@@ -160,7 +170,7 @@ function renderWeeklyPlans(el) {
   const total = plan?.items.length || 0;
   el.innerHTML = `<div class="heading"><div><h1>Weekly plans</h1><div class="muted">Set Chessable goals and track your progress each week.</div></div></div>
     ${renderChessableNav()}
-    ${!signedIn ? '<div class="notice">Sign in with Google to check off goals, save progress and create future plans.</div>' : ''}
+    ${!signedIn ? '<div class="notice">Sign in with Google to check off or edit goals, save progress and create future plans.</div>' : ''}
     ${wp.error && signedIn ? `<div class="notice" role="alert">Could not save or load weekly plans: ${esc(wp.error)} <button class="btn" id="wpRetry">Reload plans</button></div>` : ''}
     ${signedIn && !wp.ready ? (wp.busy ? '<section class="panel" role="status">Loading weekly plans…</section>' : '') : `
     <section class="panel wp-toolbar"><div class="tools">
@@ -176,13 +186,15 @@ function renderWeeklyPlans(el) {
     </form></section>` : ''}
     ${plan ? `<section class="panel wp-checklist"><div class="heading"><div><h2>${esc(wpLabel(plan.week))}</h2><div class="muted" role="status">${done} of ${total} complete${wp.busy ? ' · Saving…' : ''}</div></div><strong>${total ? Math.round(done / total * 100) : 0}%</strong></div>
       <div class="bar" role="progressbar" aria-label="Weekly progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${total ? Math.round(done / total * 100) : 0}"><div class="fill" style="width:${total ? done/total*100 : 0}%"></div></div>
-      <div class="wp-items">${plan.items.map((x, i) => `<label class="wp-item ${x.done ? 'wp-done' : ''}"><input type="checkbox" data-wp-index="${i}" ${x.done ? 'checked' : ''} ${disabled}><span>${esc(x.text)}</span></label>`).join('')}</div>
+      <div class="wp-items">${plan.items.map((x, i) => signedIn && wp.editing === x.id
+        ? `<form id="wpEditForm" class="wp-form wp-edit-row"><label for="wpEditText">Edit goal</label><input id="wpEditText" value="${esc(wp.editText)}" maxlength="400" required ${disabled}><div class="tools"><button type="submit" ${disabled}>Save changes</button><button type="button" id="wpEditCancel" ${disabled}>Cancel</button></div></form>`
+        : `<div class="wp-goal-row"><label class="wp-item ${x.done ? 'wp-done' : ''}"><input type="checkbox" data-wp-index="${i}" ${x.done ? 'checked' : ''} ${disabled}><span>${esc(x.text)}</span></label>${signedIn ? `<button type="button" class="wp-edit-button" data-wp-edit="${i}" aria-label="Edit goal: ${esc(x.text)}" ${disabled}>Edit</button>` : ''}</div>`).join('')}</div>
       ${signedIn ? `<form id="wpAddForm" class="tools"><input id="wpItem" aria-label="Add another goal" placeholder="Add another goal…" maxlength="400" value="${esc(wp.item)}" ${disabled} required><button type="submit" ${disabled}>Add goal</button></form>` : ''}
     </section>` : '<section class="panel">No weekly plans yet. Create a plan to get started.</section>'}`}`;
   const byId = id => el.querySelector('#' + id);
   if (byId('wpRetry')) byId('wpRetry').onclick = () => { wp.error = ''; wpLoad(); wpRepaint(); };
   if (!editable) return;
-  byId('wpWeek').onchange = e => { wp.selected = e.target.value; wp.item = ''; wpRepaint(); };
+  byId('wpWeek').onchange = e => { wp.selected = e.target.value; wp.item = ''; wp.editing = wp.editText = ''; wpRepaint(); };
   byId('wpRefresh').onclick = () => { wpLoad(); wpRepaint(); };
   byId('wpCreate').onclick = () => { wp.creating = true; wp.date = wpNextWeek(); wpRepaint(); byId('wpDate')?.focus(); };
   if (byId('wpNewForm')) {
@@ -215,6 +227,25 @@ function renderWeeklyPlans(el) {
       });
     };
   });
+  el.querySelectorAll('[data-wp-edit]').forEach(button => {
+    button.onclick = () => {
+      const item = plan.items[Number(button.dataset.wpEdit)];
+      wp.editing = item.id;
+      wp.editText = item.text;
+      wpRepaint();
+      byId('wpEditText')?.focus();
+    };
+  });
+  if (byId('wpEditForm')) {
+    byId('wpEditText').oninput = e => { wp.editText = e.target.value; };
+    byId('wpEditCancel').onclick = () => { wp.editing = wp.editText = ''; wpRepaint(); };
+    byId('wpEditForm').onsubmit = e => {
+      e.preventDefault();
+      const text = wp.editText.trim(), id = wp.editing;
+      if (!text || text.length > 400) { alert('Enter a goal between 1 and 400 characters.'); return; }
+      wpMutate(rows => wpEditGoal(rows, plan.week, id, text), 'edit');
+    };
+  }
   byId('wpItem').oninput = e => { wp.item = e.target.value; };
   byId('wpAddForm').onsubmit = e => {
     e.preventDefault();
