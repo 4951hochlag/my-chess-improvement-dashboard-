@@ -1,0 +1,11 @@
+.annual-panel{max-width:1200px;margin-inline:auto}
+.annual-gallery{display:grid;gap:16px}
+.annual-figure{margin:0;background:#fbfcfc;border-radius:10px;overflow:hidden}
+.annual-card{display:block;width:100%;height:auto;aspect-ratio:70/27;object-fit:contain;touch-action:pan-y}
+.annual-controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.annual-controls .btn{flex:none;min-height:44px}
+.annual-controls .btn:disabled{opacity:.4;cursor:not-allowed}
+.annual-status{display:grid;gap:3px;text-align:center;min-width:0;flex:1}
+.annual-count{font-size:13px;font-variant-numeric:tabular-nums}
+.annual-detail{margin:0;text-align:center;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+@media(max-width:480px){.annual-panel{padding:12px}.annual-controls{gap:6px}.annual-controls .btn{padding:9px 10px;font-size:13px}.annual-status{font-size:13px}.annual-detail{font-size:13px}}
