@@ -1,4 +1,4 @@
-/* Chessable weekly checklists: Google Sheets-backed, owner-only. */
+/* Chessable weekly checklists: public read-only, Google Sheets-backed owner edits. */
 const WEEKLY_PLAN_SHEET = 'Chessable Weekly Plans';
 const WEEKLY_PLAN_SEED = {
   week: '2026-12-20',
@@ -12,7 +12,9 @@ const WEEKLY_PLAN_SEED = {
   ].map((text, i) => ({ id: 'initial-' + i, text, done: false }))
 };
 const wp = { token: null, rows: [], selected: '', ready: false, busy: false, error: '', creating: false, date: '', draft: '', item: '', editing: '', editText: '' };
+let wpReadGeneration = 0;
 function wpReset() {
+  wpReadGeneration++;
   Object.assign(wp, { token: null, rows: [], selected: '', ready: false, busy: false, error: '', creating: false, date: '', draft: '', item: '', editing: '', editText: '' });
 }
 function wpRepaint() {
@@ -88,27 +90,63 @@ async function wpAppend(token, plan) {
   });
   wpGuard(token);
 }
+function wpPublicRead() {
+  return new Promise((resolve, reject) => {
+    const callback = 'weeklyPlans_' + crypto.randomUUID().replace(/-/g, '');
+    const script = document.createElement('script');
+    let settled = false;
+    const timer = setTimeout(() => finish(Error('Connection timed out.')), 15000);
+    function finish(error, rows) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      script.remove();
+      delete window[callback];
+      if (error) reject(error); else resolve(rows);
+    }
+    window[callback] = payload => {
+      const rows = payload?.weeklyPlans;
+      if (payload?.success !== true || !Array.isArray(rows) || rows.some(r =>
+        !r || !wpValidWeek(r.week) || !Array.isArray(r.items) ||
+        r.items.some(x => !x || typeof x.id !== 'string' || typeof x.text !== 'string' || typeof x.done !== 'boolean')
+      )) { finish(Error('The published weekly plans are unavailable.')); return; }
+      finish(null, rows);
+    };
+    script.onerror = () => finish(Error('Could not connect to the published weekly plans.'));
+    script.src = PUBLIC_COURSES_API + '?view=weeklyPlans&callback=' + encodeURIComponent(callback) + '&t=' + Date.now();
+    document.head.appendChild(script);
+  });
+}
+function wpApplyRows(rows) {
+  wp.rows = rows;
+  wp.ready = true;
+  const current = wpCurrentWeek();
+  if (!rows.some(r => r.week === wp.selected)) wp.selected = rows.some(r => r.week === current) ? current : [...rows].sort((a,b) => b.week.localeCompare(a.week))[0]?.week || '';
+}
 async function wpLoad() {
   const token = ownerToken;
-  if (!token || wp.busy) return;
+  if (wp.busy) return;
+  const generation = ++wpReadGeneration;
   wp.token = token;
   wp.busy = true;
   wp.error = '';
   try {
+    if (!token) {
+      const rows = await wpPublicRead();
+      if (generation === wpReadGeneration && !ownerToken) wpApplyRows(rows);
+      return;
+    }
     await wpEnsureSheet(token);
     let rows = await wpRead(token);
     if (!rows.some(r => r.week === WEEKLY_PLAN_SEED.week)) {
       await wpAppend(token, WEEKLY_PLAN_SEED);
       rows = await wpRead(token);
     }
-    wp.rows = rows;
-    wp.ready = true;
-    const current = wpCurrentWeek();
-    if (!rows.some(r => r.week === wp.selected)) wp.selected = rows.some(r => r.week === current) ? current : [...rows].sort((a,b) => b.week.localeCompare(a.week))[0]?.week || '';
+    if (generation === wpReadGeneration && ownerToken === token) wpApplyRows(rows);
   } catch (e) {
-    if (wp.token === token) wp.error = e.message;
+    if (generation === wpReadGeneration && ownerToken === token) wp.error = e.message;
   } finally {
-    if (wp.token === token) { wp.busy = false; wpRepaint(); }
+    if (generation === wpReadGeneration && ownerToken === token) { wp.busy = false; wpRepaint(); }
   }
 }
 async function wpMutate(mutation, kind) {
@@ -161,9 +199,9 @@ function wpNextWeek() {
 function renderWeeklyPlans(el) {
   if (wp.token !== ownerToken) wpReset();
   const signedIn = Boolean(ownerToken);
-  if (signedIn && !wp.ready && !wp.busy && !wp.error) wpLoad();
-  const rows = signedIn ? wp.rows : [WEEKLY_PLAN_SEED];
-  const plan = signedIn ? rows.find(r => r.week === wp.selected) : WEEKLY_PLAN_SEED;
+  if (!wp.ready && !wp.busy && !wp.error) wpLoad();
+  const rows = wp.rows;
+  const plan = rows.find(r => r.week === wp.selected);
   const editable = signedIn && wp.ready && !wp.busy;
   const disabled = editable ? '' : 'disabled';
   const done = plan?.items.filter(x => x.done).length || 0;
@@ -171,31 +209,32 @@ function renderWeeklyPlans(el) {
   el.innerHTML = `<div class="heading"><div><h1>Weekly plans</h1><div class="muted">Set Chessable goals and track your progress each week.</div></div></div>
     ${renderChessableNav()}
     ${!signedIn ? '<div class="notice">Sign in with Google to check off or edit goals, save progress and create future plans.</div>' : ''}
-    ${wp.error && signedIn ? `<div class="notice" role="alert">Could not save or load weekly plans: ${esc(wp.error)} <button class="btn" id="wpRetry">Reload plans</button></div>` : ''}
-    ${signedIn && !wp.ready ? (wp.busy ? '<section class="panel" role="status">Loading weekly plans…</section>' : '') : `
+    ${wp.error ? `<div class="notice" role="alert">Could not save or load weekly plans: ${esc(wp.error)} <button class="btn" id="wpRetry">Reload plans</button></div>` : ''}
+    ${!wp.ready ? (wp.busy ? '<section class="panel" role="status">Loading weekly plans…</section>' : '') : `
     <section class="panel wp-toolbar"><div class="tools">
       <label for="wpWeek">Week</label>
-      <select id="wpWeek" ${disabled}>${[...rows].sort((a,b) => b.week.localeCompare(a.week)).map(r => `<option value="${esc(r.week)}" ${r.week === plan?.week ? 'selected' : ''}>${esc(wpLabel(r.week))}${r.week === wpCurrentWeek() ? ' · This week' : ''}</option>`).join('')}</select>
+      <select id="wpWeek" ${wp.busy ? 'disabled' : ''}>${[...rows].sort((a,b) => b.week.localeCompare(a.week)).map(r => `<option value="${esc(r.week)}" ${r.week === plan?.week ? 'selected' : ''}>${esc(wpLabel(r.week))}${r.week === wpCurrentWeek() ? ' · This week' : ''}</option>`).join('')}</select>
       ${signedIn ? `<button type="button" id="wpCreate" ${disabled}>+ New weekly plan</button>` : ''}
-      ${signedIn ? `<button type="button" id="wpRefresh" ${disabled}>Refresh</button>` : ''}
+      <button type="button" id="wpRefresh" ${wp.busy ? 'disabled' : ''}>Refresh</button>
     </div></section>
     ${signedIn && wp.creating ? `<section class="panel"><h2>New weekly plan</h2><form id="wpNewForm" class="wp-form">
       <label for="wpDate">Week begins (Sunday)</label><input type="date" id="wpDate" value="${esc(wp.date)}" required ${disabled}>
       <label for="wpDraft">Goals — one per line</label><textarea id="wpDraft" rows="6" placeholder="Finish a chapter…&#10;Review a course to zero…" required ${disabled}>${esc(wp.draft)}</textarea>
       <div class="tools"><button type="submit" ${disabled}>Create plan</button><button type="button" id="wpCancel" ${disabled}>Cancel</button></div>
     </form></section>` : ''}
-    ${plan ? `<section class="panel wp-checklist"><div class="heading"><div><h2>${esc(wpLabel(plan.week))}</h2><div class="muted" role="status">${done} of ${total} complete${wp.busy ? ' · Saving…' : ''}</div></div><strong>${total ? Math.round(done / total * 100) : 0}%</strong></div>
+    ${plan ? `<section class="panel wp-checklist"><div class="heading"><div><h2>${esc(wpLabel(plan.week))}</h2><div class="muted" role="status">${done} of ${total} complete${wp.busy ? ' · Loading…' : ''}</div></div><strong>${total ? Math.round(done / total * 100) : 0}%</strong></div>
       <div class="bar" role="progressbar" aria-label="Weekly progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${total ? Math.round(done / total * 100) : 0}"><div class="fill" style="width:${total ? done/total*100 : 0}%"></div></div>
       <div class="wp-items">${plan.items.map((x, i) => signedIn && wp.editing === x.id
         ? `<form id="wpEditForm" class="wp-form wp-edit-row"><label for="wpEditText">Edit goal</label><input id="wpEditText" value="${esc(wp.editText)}" maxlength="400" required ${disabled}><div class="tools"><button type="submit" ${disabled}>Save changes</button><button type="button" id="wpEditCancel" ${disabled}>Cancel</button></div></form>`
         : `<div class="wp-goal-row"><label class="wp-item ${x.done ? 'wp-done' : ''}"><input type="checkbox" data-wp-index="${i}" ${x.done ? 'checked' : ''} ${disabled}><span>${esc(x.text)}</span></label>${signedIn ? `<button type="button" class="wp-edit-button" data-wp-edit="${i}" aria-label="Edit goal: ${esc(x.text)}" ${disabled}>Edit</button>` : ''}</div>`).join('')}</div>
       ${signedIn ? `<form id="wpAddForm" class="tools"><input id="wpItem" aria-label="Add another goal" placeholder="Add another goal…" maxlength="400" value="${esc(wp.item)}" ${disabled} required><button type="submit" ${disabled}>Add goal</button></form>` : ''}
-    </section>` : '<section class="panel">No weekly plans yet. Create a plan to get started.</section>'}`}`;
+    </section>` : '<section class="panel">No weekly plans yet.</section>'}`}`;
   const byId = id => el.querySelector('#' + id);
   if (byId('wpRetry')) byId('wpRetry').onclick = () => { wp.error = ''; wpLoad(); wpRepaint(); };
-  if (!editable) return;
+  if (!wp.ready) return;
   byId('wpWeek').onchange = e => { wp.selected = e.target.value; wp.item = ''; wp.editing = wp.editText = ''; wpRepaint(); };
   byId('wpRefresh').onclick = () => { wpLoad(); wpRepaint(); };
+  if (!editable) return;
   byId('wpCreate').onclick = () => { wp.creating = true; wp.date = wpNextWeek(); wpRepaint(); byId('wpDate')?.focus(); };
   if (byId('wpNewForm')) {
     byId('wpDate').oninput = e => { wp.date = e.target.value; };
