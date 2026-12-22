@@ -27,93 +27,205 @@
   const dateAt = index => firstDay + index * dayMs;
   const number = new Intl.NumberFormat('en-US');
 
-  window.renderChessablePoints = function (panel) {
-    panel.innerHTML = `
-      <h2 id="chessable-points-title">Daily Chessable points</h2>
-      <div class="tools" style="margin-bottom:12px">
-        <label for="chessable-points-period">Date range</label>
-        <select id="chessable-points-period">
-          <option value="${Math.min(points.length, 365)}">Full year</option>
-          <option value="90">Last 90 days</option>
-          <option value="30">Last 30 days</option>
-        </select>
-      </div>
-      <div data-points-graph></div>
-      <p style="margin:8px 0"><output for="chessable-points-day"></output></p>
-      <label class="tiny" for="chessable-points-day">Explore by day</label>
-      <input id="chessable-points-day" type="range" style="display:block;width:100%;margin:8px 0;accent-color:#4389d4">
-      <p class="tiny" style="margin-bottom:0">
-        <a href="https://www.chessable.com/profile/based_pawn/" style="color:inherit">Chessable activity calendar</a>
-        · Snapshot captured ${formatDate.format(dateAt(last))}. The final day may be incomplete.
-      </p>`;
-
-    const period = panel.querySelector('#chessable-points-period');
-    const day = panel.querySelector('#chessable-points-day');
-    const graph = panel.querySelector('[data-points-graph]');
-    const readout = panel.querySelector('output');
-    const plot = { left: 45, right: 592, top: 15, bottom: 190 };
-
-    function draw() {
-      const start = points.length - Number(period.value);
-      const visible = points.slice(start);
-      const tickSize = Math.ceil(Math.max(...visible, 1) / 30000) * 10000;
-      const ceiling = tickSize * 3;
-      const x = index => plot.left + (plot.right - plot.left) * (index - start) / (last - start);
-      const y = value => plot.bottom - (plot.bottom - plot.top) * value / ceiling;
-      const coordinates = index => `${x(index).toFixed(2)},${y(points[index]).toFixed(2)}`;
-      const line = visible.slice(0, -1).map((_, offset) => coordinates(start + offset)).join(' ');
-      const grid = Array.from({ length: 4 }, (_, step) => {
-        const value = step * tickSize;
-        return `<line x1="${plot.left}" x2="${plot.right}" y1="${y(value)}" y2="${y(value)}" stroke="currentColor" opacity=".18"/>
-          <text x="${plot.left - 8}" y="${y(value)}" dy=".35em" text-anchor="end">${value ? `${value / 1000}k` : '0'}</text>`;
-      }).join('');
-      const ticks = [0, 1, 2, 3, 4].map(tick => {
-        const index = start + Math.round((last - start) * tick / 4);
-        const anchor = tick === 0 ? 'start' : tick === 4 ? 'end' : 'middle';
-        return `<text x="${x(index)}" y="213" text-anchor="${anchor}">${shortDate.format(dateAt(index))}</text>`;
-      }).join('');
-
-      graph.innerHTML = `<svg viewBox="0 0 605 224" style="display:block;width:100%;height:auto" role="img"
-        aria-label="Points per day from ${formatDate.format(dateAt(start))} through ${formatDate.format(dateAt(last))}">
-        <g fill="currentColor" font-size="16">${grid}${ticks}</g>
-        <polyline points="${line}" fill="none" stroke="#4389d4" stroke-width="2" stroke-linejoin="round"/>
-        <polyline points="${coordinates(last - 1)} ${coordinates(last)}" fill="none" stroke="#4389d4" stroke-width="2" stroke-dasharray="4 4"/>
-        <line data-cursor y1="${plot.top}" y2="${plot.bottom}" stroke="currentColor" opacity=".45"/>
-        <circle data-point r="4" fill="#4389d4" stroke="currentColor" stroke-width="1.2"/>
-        <rect data-hit x="${plot.left}" y="${plot.top - 5}" width="${plot.right - plot.left}" height="${plot.bottom - plot.top + 10}" fill="transparent"/>
-      </svg>`;
-
-      const cursor = graph.querySelector('[data-cursor]');
-      const marker = graph.querySelector('[data-point]');
-      function selectDay(index) {
-        const label = `${formatDate.format(dateAt(index))} · ${number.format(points[index])} points${index === last ? ' (partial day)' : ''}`;
-        day.value = index;
-        day.setAttribute('aria-valuetext', label);
-        readout.value = label;
-        cursor.setAttribute('x1', x(index));
-        cursor.setAttribute('x2', x(index));
-        marker.setAttribute('cx', x(index));
-        marker.setAttribute('cy', y(points[index]));
-      }
-
-      day.min = start;
-      day.max = last;
-      day.oninput = () => selectDay(Number(day.value));
-      selectDay(last - 1);
-      const hit = graph.querySelector('[data-hit]');
-      function selectFromPointer(event) {
-        const bounds = hit.getBoundingClientRect();
-        const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
-        selectDay(start + Math.round((last - start) * fraction));
-      }
-
-      hit.onpointermove = event => {
-        if (event.pointerType === 'mouse') selectFromPointer(event);
-      };
-      hit.onclick = selectFromPointer;
+  window.renderChessablePoints = function xpDashboard(panel) {
+  const monthDate = new Intl.DateTimeFormat('en-US', {month:'short',year:'numeric',timeZone:'UTC'});
+  const iso = i => new Date(dateAt(i)).toISOString().slice(0,10);
+  const indexAt = timestamp => Math.round((timestamp-firstDay)/dayMs);
+  const fromISO = value => indexAt(Date.parse(value+'T00:00:00Z'));
+  const sum = (a,b) => a>b ? 0 : points.slice(a,b+1).reduce((n,v)=>n+v,0);
+  const formatRange = (a,b) => a===b ? formatDate.format(dateAt(a)) : shortDate.format(dateAt(a))+' – '+formatDate.format(dateAt(b));
+  const calendarBounds = (i,mode) => {
+    const date = new Date(dateAt(i));
+    if(mode==='daily') return [i,i];
+    if(mode==='weekly') {
+      const monday=i-(date.getUTCDay()+6)%7;
+      return [monday,monday+6];
     }
-
-    period.onchange = draw;
-    draw();
+    return [indexAt(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),1)),indexAt(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,1))-1];
   };
+  function groupsFor(a,b,mode) {
+    const groups=[];
+    for(let i=a;i<=b;) {
+      const [calendarStart,calendarEnd]=calendarBounds(i,mode);
+      const end=Math.min(b,calendarEnd), incomplete=i!==calendarStart||end!==calendarEnd||end===last;
+      groups.push({start:i,end,total:sum(i,end),calendarStart,calendarEnd,incomplete});
+      i=end+1;
+    }
+    return groups;
+  }
+  const records={};
+  for(const mode of ['daily','weekly','monthly']) {
+    records[mode]=groupsFor(0,last,mode).filter(g=>!g.incomplete).reduce((best,g)=>!best||g.total>best.total?g:best,null);
+  }
+  const recordName={daily:'Best day',weekly:'Best week',monthly:'Best month'};
+  const defaults={daily:'30',weekly:'90',monthly:'365'};
+  const state={mode:'daily',range:'30',customStart:Math.max(0,last-29),customEnd:last,selected:null,historyCount:10};
+  const rangeMemory={};
+  let visibleStart=0,visibleEnd=last,visibleGroups=[];
+  panel.innerHTML=`
+    <style>
+      .xp-dashboard{--xp-accent:#6aa9f1;--xp-record:#efc46c;--xp-border:#34455e;--xp-soft:rgba(128,162,211,.065);--xp-muted:#9fb3cb;--xp-positive:#7cdaa8;--xp-negative:#ffaaa6;display:grid;gap:18px;min-width:0}
+      body.light .xp-dashboard,body[data-theme="light"] .xp-dashboard{--xp-accent:#286bbb;--xp-record:#a87512;--xp-border:#d3dfed;--xp-soft:rgba(51,102,160,.045);--xp-muted:#53677c;--xp-positive:#16734a;--xp-negative:#a43a35}
+      .xp-dashboard h2,.xp-dashboard h3{margin:0}.xp-dashboard h3{font-size:15px}.xp-dashboard p{margin:0}.xp-dashboard label,.xp-muted{color:var(--xp-muted);font-size:12px}
+      .xp-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+      .xp-stat,.xp-record-card,.xp-selected{border:1px solid var(--xp-border);border-radius:12px;background:var(--xp-soft);padding:13px;min-width:0}
+      .xp-stat strong{display:block;font-size:clamp(20px,2.4vw,30px);line-height:1.2;margin:6px 0 4px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+      .xp-stat small{display:block;color:var(--xp-muted);font-size:12px;line-height:1.3}
+      .xp-positive{color:var(--xp-positive)}.xp-negative{color:var(--xp-negative)}
+      .xp-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.xp-controls label{display:grid;gap:6px}
+      .xp-dashboard select,.xp-dashboard input,.xp-dashboard .xp-action,.xp-segment button{min-height:40px;border:1px solid var(--xp-border);background:var(--xp-soft);color:inherit;padding:8px 12px;border-radius:8px;font:inherit;cursor:pointer}
+      .xp-dashboard select option{background:#172336;color:#e7edf5}body.light .xp-dashboard select option,body[data-theme="light"] .xp-dashboard select option{background:#fff;color:#25354c}
+      .xp-segment{display:flex;align-items:center;gap:3px;border:1px solid var(--xp-border);border-radius:10px;padding:3px}.xp-segment button{border:0;background:transparent;min-height:34px;padding:7px 12px;font-size:13px;font-weight:600}.xp-segment button[aria-pressed=true]{background:var(--xp-accent);color:#0b1727}body.light .xp-segment button[aria-pressed=true],body[data-theme="light"] .xp-segment button[aria-pressed=true]{color:#fff}
+      .xp-custom{display:flex;flex-wrap:wrap;gap:10px}.xp-custom[hidden]{display:none!important}
+      .xp-chart-panel{border:1px solid var(--xp-border);border-radius:12px;padding:12px 12px 10px;min-width:0}.xp-chart-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:15px}.xp-legend{display:flex;flex-wrap:wrap;gap:12px;color:var(--xp-muted);font-size:11px}.xp-legend span{display:flex;align-items:center;gap:5px}.xp-dot{width:9px;height:9px;border-radius:2px;background:var(--xp-accent);display:inline-block}.xp-dot.record{background:var(--xp-record)}.xp-dot.partial{background:transparent;border:1px dashed var(--xp-accent)}
+      .xp-plot{display:grid;grid-template-columns:50px minmax(0,1fr);gap:4px}.xp-axis{position:relative;height:196px;font-size:11px;color:var(--xp-muted);font-variant-numeric:tabular-nums}.xp-tick{position:absolute;right:4px;transform:translateY(50%)}
+      .xp-scroll{overflow-x:auto;min-width:0;padding:0 0 5px;scrollbar-color:var(--xp-border) transparent}.xp-chart{display:grid;position:relative;min-width:100%;grid-template-rows:196px 34px;gap:0}.xp-gridline{position:absolute;left:0;right:0;border-bottom:1px solid var(--xp-border);pointer-events:none;opacity:.65}.xp-bars{display:grid;gap:4px;position:relative;z-index:1;grid-row:1;align-items:end;height:196px}
+      .xp-bar-button{min-width:0;width:100%;height:100%;display:flex;align-items:flex-end;justify-content:center;padding:0;border:0;background:transparent;cursor:pointer;border-radius:4px}.xp-bar-button:hover,.xp-bar-button[aria-pressed=true]{background:var(--xp-soft)}.xp-bar-button:focus-visible,.xp-action:focus-visible,.xp-segment button:focus-visible{outline:2px solid var(--xp-accent);outline-offset:2px}
+      .xp-bar-fill{display:block;box-sizing:border-box;width:100%;border-radius:5px 5px 1px 1px;background:var(--xp-accent);min-height:2px;max-width:58px;opacity:.9}.xp-bar-button[aria-pressed=true] .xp-bar-fill{outline:2px solid currentColor;outline-offset:1px;opacity:1}.xp-bar-fill.record{background:var(--xp-record)}.xp-bar-fill.partial{background:repeating-linear-gradient(135deg,var(--xp-accent) 0 3px,transparent 3px 6px);border:1px dashed var(--xp-accent)}
+      .xp-labels{grid-row:2;display:grid;gap:4px;position:relative}.xp-label{min-width:0;text-align:center;font-size:10px;color:var(--xp-muted);padding-top:7px;white-space:nowrap;overflow:visible;position:relative}.xp-label span{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}.xp-label:first-child span{left:0;transform:none}.xp-label:last-child span{left:auto;right:0;transform:none}
+      .xp-selected{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:9px}.xp-selected strong{font-size:23px;letter-spacing:-.4px;font-variant-numeric:tabular-nums}.xp-selected span,.xp-selected small{display:block}.xp-selected small{font-size:12px;color:var(--xp-muted);margin-top:4px}.xp-record-text{color:var(--xp-record);font-weight:650}
+      .xp-record-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:9px}.xp-record-card strong{display:block;color:var(--xp-record);font-size:22px;line-height:1.2;margin:6px 0;font-variant-numeric:tabular-nums}.xp-record-card small{display:block;color:var(--xp-muted);font-size:11px}
+      .xp-history{border:1px solid var(--xp-border);border-radius:12px;padding:12px;min-width:0}.xp-history summary{font-size:15px;font-weight:700;cursor:pointer}.xp-history-rows{display:grid;gap:8px;margin-top:13px;max-height:360px;overflow:auto;padding-right:4px}.xp-history-row{display:grid;grid-template-columns:75px minmax(0,1fr) 83px;gap:10px;align-items:center;font-size:12px}.xp-history-track{height:12px;border-radius:4px;background:var(--xp-soft);overflow:hidden}.xp-history-fill{height:100%;background:var(--xp-accent);border-radius:4px}.xp-history-fill.record{background:var(--xp-record)}.xp-history-value{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}.xp-history .xp-action{margin-top:12px;font-size:12px;min-height:32px}
+      @media(max-width:650px){.xp-summary,.xp-record-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.xp-record-grid .xp-record-card:last-child{grid-column:1/-1}.xp-stat{padding:10px}.xp-stat strong{font-size:21px}.xp-chart-panel{padding:12px 8px 8px}.xp-plot{grid-template-columns:41px minmax(0,1fr)}.xp-history-row{grid-template-columns:58px minmax(0,1fr) 73px;gap:7px}}
+    </style>
+    <div class="xp-dashboard">
+      <div><h2 id="chessable-points-title">Chessable XP</h2><p class="xp-muted" data-range-caption></p></div>
+      <div class="xp-summary" data-summary></div>
+      <div class="xp-controls">
+        <div class="xp-segment" role="group" aria-label="XP aggregation">
+          <button type="button" data-mode="daily" aria-pressed="true">Daily</button>
+          <button type="button" data-mode="weekly" aria-pressed="false">Weekly</button>
+          <button type="button" data-mode="monthly" aria-pressed="false">Monthly</button>
+        </div>
+        <label>Date range<select id="chessable-points-period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 365 days</option><option value="all">All recorded data</option><option value="custom">Custom dates</option></select></label>
+        <div class="xp-custom" data-custom hidden><label>From<input type="date" data-from min="${iso(0)}" max="${iso(last)}" value="${iso(state.customStart)}"></label><label>To<input type="date" data-to min="${iso(0)}" max="${iso(last)}" value="${iso(last)}"></label></div>
+      </div>
+      <section class="xp-chart-panel" aria-label="XP bar chart">
+        <div class="xp-chart-head"><h3 data-chart-title>Daily XP</h3><div class="xp-legend"><span><i class="xp-dot"></i>XP</span><span><i class="xp-dot record"></i>Personal record</span><span><i class="xp-dot partial"></i>Partial period</span></div></div>
+        <div class="xp-plot"><div class="xp-axis" data-axis aria-hidden="true"></div><div class="xp-scroll" data-scroll><div class="xp-chart" data-chart></div></div></div>
+        <div class="xp-selected" data-selected aria-live="polite" aria-atomic="true"></div>
+        <p class="xp-muted" style="margin-top:8px">Select a bar to see its exact XP. Scroll horizontally for more dates.</p>
+      </section>
+      <section aria-label="Personal records"><h3>Personal records</h3><div class="xp-record-grid" data-records></div><p class="xp-muted" style="margin-top:7px">Records use completed periods in the available history.</p></section>
+      <details class="xp-history" open><summary>Daily XP history</summary><div class="xp-history-rows" data-history></div><button type="button" class="xp-action" data-more>Show more days</button></details>
+      <p class="xp-muted">Weekly totals run Monday–Sunday; monthly totals follow the calendar. The last recorded day (${formatDate.format(dateAt(last))}) may be incomplete. Averages and comparisons exclude it. <a href="https://www.chessable.com/profile/based_pawn/" style="color:inherit">Chessable activity calendar</a></p>
+    </div>`;
+  const q=s=>panel.querySelector(s);
+  const picker=q('#chessable-points-period'),startField=q('[data-from]'),endField=q('[data-to]');
+  const isRecord=g=>records[state.mode]&&!g.incomplete&&g.start===records[state.mode].start&&g.end===records[state.mode].end;
+  const shortLabel=(g,mode)=>mode==='monthly'?monthDate.format(dateAt(g.calendarStart)):shortDate.format(dateAt(g.start));
+  function niceStep(max) {
+    const raw=Math.max(4,max)/4,power=10**Math.floor(Math.log10(raw)),scaled=raw/power;
+    return [1,2,2.5,5,10].find(v=>v>=scaled)*power;
+  }
+  function compact(value) {
+    if(value>=1000000) return +(value/1000000).toFixed(2)+'m';
+    if(value>=1000) return +(value/1000).toFixed(1)+'k';
+    return String(value);
+  }
+  function updateBounds() {
+    visibleEnd=state.range==='custom'?state.customEnd:last;
+    visibleStart=state.range==='custom'?state.customStart:state.range==='all'?0:Math.max(0,last-Number(state.range)+1);
+    q('[data-custom]').hidden=state.range!=='custom';
+    q('[data-range-caption]').textContent=formatRange(visibleStart,visibleEnd);
+  }
+  const stat=(label,val,small,cl='')=>`<div class="xp-stat"><span class="xp-muted">${label}</span><strong class="${cl}">${val}</strong><small>${small}</small></div>`;
+  function renderSummary() {
+    const end=Math.min(visibleEnd,last-1),completedDays=Math.max(0,end-visibleStart+1),total=sum(visibleStart,visibleEnd),completedTotal=sum(visibleStart,end),dailyAverage=completedDays?Math.round(completedTotal/completedDays):null;
+    let best=null;
+    for(let i=visibleStart;i<=end;i++) if(best===null||points[i]>points[best])best=i;
+    const priorStart=visibleStart-completedDays,priorTotal=priorStart>=0&&completedDays?sum(priorStart,visibleStart-1):null;
+    const delta=priorTotal>0?(completedTotal/priorTotal-1)*100:null;
+    const label=delta===null?'—':(delta>0?'+':'')+delta.toFixed(1)+'%';
+    const compare=priorTotal===null?'Not enough earlier data':priorTotal===0?'Previous period recorded 0 XP':formatRange(priorStart,visibleStart-1);
+    q('[data-summary]').innerHTML=
+      stat('Total XP',number.format(total),number.format(visibleEnd-visibleStart+1)+' recorded days')+
+      stat('Daily average',dailyAverage===null?'—':number.format(dailyAverage),completedDays+' completed days')+
+      stat('Best day',best===null?'—':number.format(points[best]),best===null?'No completed days':formatDate.format(dateAt(best)))+
+      stat('Change vs previous period',label,compare,delta>0?'xp-positive':delta<0?'xp-negative':'');
+  }
+  function renderRecords() {
+    q('[data-records]').innerHTML=['daily','weekly','monthly'].map(mode=>{
+      const record=records[mode];
+      return `<article class="xp-record-card"><span class="xp-muted">${recordName[mode]}</span><strong>${record?number.format(record.total):'—'}${record?' XP':''}</strong><small>${record?formatRange(record.start,record.end):'No complete period'}</small></article>`;
+    }).join('');
+  }
+  function selectBar(i,scroll=false) {
+    const g=visibleGroups[i];if(!g)return;
+    state.selected=i;
+    const buttons=Array.from(panel.querySelectorAll('[data-bar]'));
+    buttons.forEach((button,j)=>button.setAttribute('aria-pressed',String(i===j)));
+    const n=g.end-g.start+1,record=isRecord(g);
+    q('[data-selected]').innerHTML=`<div><span>${formatRange(g.start,g.end)}${record?' <b class="xp-record-text">· Personal record</b>':''}</span><small>${g.incomplete?'Partial period · ':''}${n>1?number.format(Math.round(g.total/n))+' XP/day · '+n+' recorded days':'Daily XP'}</small></div><div style="text-align:right"><strong>${number.format(g.total)}</strong><small>XP earned</small></div>`;
+    if(scroll&&buttons[i]) {
+      const area=q('[data-scroll]'),target=buttons[i],outer=area.getBoundingClientRect(),inner=target.getBoundingClientRect();
+      if(inner.right>outer.right)area.scrollLeft+=inner.right-outer.right+15;
+      else if(inner.left<outer.left)area.scrollLeft-=outer.left-inner.left+15;
+    }
+  }
+  function renderChart() {
+    visibleGroups=groupsFor(visibleStart,visibleEnd,state.mode);
+    const max=Math.max(1,...visibleGroups.map(g=>g.total)),step=niceStep(max),ceiling=step*4,count=visibleGroups.length;
+    q('[data-chart-title]').textContent=state.mode[0].toUpperCase()+state.mode.slice(1)+' XP';
+    const ticks=Array.from({length:5},(_,i)=>({percentage:i*25,value:step*i}));
+    q('[data-axis]').innerHTML=ticks.map(t=>`<span class="xp-tick" style="bottom:${t.percentage}%">${compact(t.value)}</span>`).join('');
+    const stride=Math.max(1,Math.ceil(count/Math.max(3,Math.floor(Math.max(430,count*(state.mode==='daily'?24:58))/65))));
+    const grid=`grid-template-columns:repeat(${count},minmax(0,1fr))`;
+    const chart=q('[data-chart]');
+    chart.style.width='max(100%, '+Math.max(240,count*(state.mode==='daily'?24:62))+'px)';
+    const lines=ticks.map(t=>`<div class="xp-gridline" style="top:${196*(1-t.percentage/100)}px"></div>`).join('');
+    const bars=visibleGroups.map((g,i)=>{
+      const record=isRecord(g),label=formatRange(g.start,g.end)+' · '+number.format(g.total)+' XP'+(record?' · Personal record':'')+(g.incomplete?' · Partial period':'');
+      return `<button type="button" class="xp-bar-button" data-bar="${i}" aria-pressed="false" aria-label="${label}" title="${label}"><span class="xp-bar-fill${record?' record':''}${g.incomplete?' partial':''}" style="height:${Math.max(0.8,g.total/ceiling*100)}%"></span></button>`;
+    }).join('');
+    const labels=visibleGroups.map((g,i)=>`<div class="xp-label">${i===0||i===count-1||i%stride===0?`<span>${shortLabel(g,state.mode)}</span>`:''}</div>`).join('');
+    chart.innerHTML=`${lines}<div class="xp-bars" style="${grid}">${bars}</div><div class="xp-labels" aria-hidden="true" style="${grid}">${labels}</div>`;
+    const buttons=Array.from(panel.querySelectorAll('[data-bar]'));
+    buttons.forEach((b,i)=>{
+      b.onclick=()=>selectBar(i);
+      b.onfocus=()=>selectBar(i);
+      b.onkeydown=event=>{
+        const target=event.key==='ArrowRight'?Math.min(count-1,i+1):event.key==='ArrowLeft'?Math.max(0,i-1):event.key==='Home'?0:event.key==='End'?count-1:null;
+        if(target===null)return;event.preventDefault();buttons[target].focus();selectBar(target,true);
+      };
+    });
+    state.selected=null;
+    const lastComplete=visibleGroups.map(g=>!g.incomplete).lastIndexOf(true);
+    selectBar(lastComplete>=0?lastComplete:count-1);
+    const scroll=q('[data-scroll]');scroll.scrollLeft=scroll.scrollWidth-scroll.clientWidth;
+  }
+  function renderHistory() {
+    const max=Math.max(1,...points.slice(visibleStart,visibleEnd+1)),end=visibleEnd,start=Math.max(visibleStart,end-state.historyCount+1);
+    let html='';
+    for(let i=end;i>=start;i--) {
+      const record=records.daily?.start===i;
+      html+=`<div class="xp-history-row" title="${formatDate.format(dateAt(i))}${i===last?' (partial day)':''}${record?' · Personal record':''}"><span>${shortDate.format(dateAt(i))}${i===last?'*':''}</span><div class="xp-history-track" aria-hidden="true"><div class="xp-history-fill${record?' record':''}" style="width:${100*points[i]/max}%"></div></div><span class="xp-history-value">${number.format(points[i])}</span></div>`;
+    }
+    q('[data-history]').innerHTML=html;
+    const more=q('[data-more]');more.hidden=start===visibleStart;more.textContent='Show '+Math.min(20,start-visibleStart)+' more days';
+  }
+  function draw() {updateBounds();renderSummary();renderChart();renderHistory();}
+  panel.querySelectorAll('[data-mode]').forEach(button=>{
+    button.onclick=()=>{
+      const mode=button.dataset.mode;if(mode===state.mode)return;
+      rangeMemory[state.mode]=state.range;state.mode=mode;
+      if(state.range!=='custom')state.range=rangeMemory[mode]||defaults[mode];
+      picker.value=state.range;state.historyCount=10;
+      panel.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+      draw();
+    };
+  });
+  picker.onchange=()=>{state.range=picker.value;rangeMemory[state.mode]=state.range;state.historyCount=10;draw();};
+  function updateCustom(changed) {
+    if(!startField.value||!endField.value)return;
+    let a=fromISO(startField.value),b=fromISO(endField.value);
+    if(!Number.isFinite(a)||!Number.isFinite(b))return;
+    a=Math.min(last,Math.max(0,a));b=Math.min(last,Math.max(0,b));
+    if(a>b){if(changed===startField)b=a;else a=b;}
+    state.customStart=a;state.customEnd=b;startField.value=iso(a);endField.value=iso(b);state.historyCount=10;draw();
+  }
+  startField.onchange=()=>updateCustom(startField);endField.onchange=()=>updateCustom(endField);
+  q('[data-more]').onclick=()=>{state.historyCount+=20;renderHistory();};
+  renderRecords();draw();
+};
 })();
