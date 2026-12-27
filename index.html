@@ -745,8 +745,15 @@ function renderCanCourseOrder(tag) {
     </div>
   </section>`;
 }
+function annualCourseFor(title,courseId){
+  return data.courses.find(c=>String(c.id)===courseId)||data.courses.find(c=>cleanCourseName(c.name)===cleanCourseName(title));
+}
+function annualCoursePercent(title,courseId){
+  const course=annualCourseFor(title,courseId);
+  return course&&Number.isFinite(Number(course.percent))?Number(course.percent):-1;
+}
 function annualCourseProgress(title,courseId){
-  const course=data.courses.find(c=>String(c.id)===courseId)||data.courses.find(c=>cleanCourseName(c.name)===cleanCourseName(title));
+  const course=annualCourseFor(title,courseId);
   if(!course)return '<span class="tiny goal-course-meta">Course progress unavailable</span>';
   const percent=(+course.percent||0).toFixed(1).replace(/\.0$/,'');
   const width=Math.max(0,Math.min(100,100*(+course.learned||0)/(+course.total||1)));
@@ -757,6 +764,7 @@ window.ensureDailyRating();
 const dailyRating=window.getDailyRating();
 const goals=[['daily','Chess.com Daily rating',1150,'rating','Reach 1150 in Daily chess (not Rapid).'],['courses','Complete at least five Chessable courses',5,'courses','Complete any five or more of the courses below.'],['openings','Master at least three opening systems',3,'systems','Master any three or more of the opening systems below.'],['analysis','Daily games analyzed per month',3,'games','Review three completed Daily games each month.']];
 const courseGoals=[["course-starting-out-scotch","Starting Out: Scotch","1796531792751182"],["course-smithys-opening-fundamentals","Smithy's Opening Fundamentals","213021668548200"],["course-forcing-moves","Forcing Moves for Beginners","1239961687172308"],["course-preventing-blunders","Preventing Blunders in Chess","2589681744103303"],["course-fundamentals-defense","Fundamentals of Chess Defense","4577941788960255"],["course-checkmate-puzzles","Checkmate Puzzles for Beginners","911371668521026"],["course-e6-against-everything","1…e6 Against Everything","2319041718615347"],["course-first-strike-stonewall","First Strike: The Fighting Stonewall Attack for Beginners","2419081718026674"],["course-decision-making-opening","Decision-Making for Beginners: The Opening","3099271750071467"],["course-counterblow","Counterblow: A Complete Fighting Repertoire for Beginners","1993581701685140"]];
+courseGoals.sort((a,b)=>annualCoursePercent(b[1],b[2])-annualCoursePercent(a[1],a[2]));
 const openingGoals=[["opening-scotch","Scotch"],["opening-stonewall","Stonewall"],["opening-kid-pirc","KID/Pirc"],["opening-french","French Defense"],["opening-caro-kann","Caro-Kann Defense"]];
 const progress=goalsProgress;
 const canEdit=Boolean(ownerToken&&goalsLoaded&&!goalsSaving);
