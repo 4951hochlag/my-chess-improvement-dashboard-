@@ -23,6 +23,13 @@ function setCourseSync(enabled,message=''){
  $('syncCourse').setAttribute('aria-pressed',String(enabled));
  $('syncStatus').textContent=message;
 }
+// Chessable can ignore hash-only navigation within the same variation.
+// Vary the query by move to force a full page load when the position changes.
+function courseDestination(){
+ const url=new URL($('variationLink').href);
+ url.searchParams.set('scotchReview',url.hash.slice(1));
+ return url.href;
+}
 function updateCourseTab(){
  if(!courseSync)return;
  if(!courseTab||courseTab.closed){
@@ -30,14 +37,14 @@ function updateCourseTab(){
    setCourseSync(false,'Course tab closed or disconnected. Enable sync to reconnect.');
    return;
  }
- const url=$('variationLink').href;
+ const url=courseDestination();
  if(url===courseURL)return;
  try{courseTab.location=url;courseURL=url;}
  catch(e){courseTab=null;courseURL='';setCourseSync(false,'Browser blocked tab navigation. Enable sync again or use the link below.');}
 }
 function toggleCourseSync(){
  if(courseSync){setCourseSync(false,'Sync paused. The course tab stays open.');return;}
- const url=$('variationLink').href;
+ const url=courseDestination();
  try{
    if(courseTab&&!courseTab.closed){courseTab.location=url;}
    else{courseTab=window.open(url,'scotchChessableSync');}
